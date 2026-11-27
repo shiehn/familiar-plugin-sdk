@@ -1,0 +1,132 @@
+![Familiar](docs/images/plugin-sdk.png)
+
+# Familiar
+
+**An SDK for building plugins and panels that run in a Signals & Sorcery engine.**
+
+Familiar is the component that lets developers extend an engine with their own processors and user interface panels,
+and is part of **Signals & Sorcery**, an ecosystem of Rust audio components for building high-performance audio
+applications and DAWs.
+
+**Status: Planned: no code yet. This repository holds the design.**
+
+## What it does
+
+An engine becomes a platform when other people can add to it without forking it. Familiar is the contract for those
+additions. It covers two kinds:
+
+- **Processors**: custom audio and MIDI nodes that run inside the engine's graph, written in Rust against
+  [Leyline](https://github.com/shiehn/leyline-audio-graph)'s `Node` trait, with parameters, state and latency
+  declared up front.
+- **Panels**: user interface extensions that sit beside the engine, read its state and change it through
+  [Grimoire](https://github.com/shiehn/grimoire-daw-engine)'s protocol. A panel might be a drum editor, a sample
+  browser, a mixing assistant or a controller mapping page.
+
+For both, Familiar provides:
+
+- **A manifest**: name, version, what the extension needs (methods, events, storage), and which engine protocol
+  versions it supports.
+- **A host contract**: the calls an extension may make, with the engine checking every one. An extension never sees
+  more than its manifest asked for.
+- **Storage**: a namespaced place for the extension's own data inside a project, using
+  [Tapestry](https://github.com/shiehn/tapestry-session-model)'s app data, so it is saved, versioned and undoable with
+  everything else.
+- **Testing tools**: a fake engine that answers the host contract, so an extension can be tested with no audio
+  hardware and no running engine.
+- **Templates and examples**, including a headless panel driven entirely from a script.
+
+## How it will be used
+
+A processor:
+
+```rust
+// Illustrative sketch: planned, not final.
+use familiar::{processor, Params, Node, ProcessIo, BlockCtx};
+
+#[processor(name = "Bit Crusher", id = "example.bitcrusher")]
+struct BitCrusher { #[param(range = 1.0..=16.0, default = 8.0)] bits: f32 }
+
+impl Node for BitCrusher {
+    fn process(&mut self, io: &mut ProcessIo<'_>, _ctx: &BlockCtx) { /* audio thread rules apply */ }
+}
+```
+
+A panel, in TypeScript against the protocol client:
+
+```ts
+// Illustrative sketch: planned, not final.
+import { definePanel } from "familiar";
+
+export default definePanel({
+  id: "example.track-colours",
+  needs: { methods: ["track.list", "intent.apply"], events: ["event.trackChanged"] },
+  async activate(host) {
+    const tracks = await host.call("track.list");
+    await host.call("intent.apply", { name: "app.setColour", params: { track: tracks[0].id, colour: "#7a5cff" } });
+  },
+});
+```
+
+## Design principles
+
+- **Least privilege.** Extensions declare what they need, and the host enforces it.
+- **Headless.** Every panel action is a protocol call, so anything a panel does can be scripted and tested without
+  its window.
+- **Crash isolation.** Panels run outside the engine. Processors follow the graph's realtime rules, and the plan
+  allows hosting them out of process like any plugin.
+- **Versioned contracts.** The host contract and the manifest have versions, and an engine refuses an extension it
+  can't serve, with a reason.
+- **No global state.** An extension gets a context object; it never reaches for globals.
+- **Platforms.** Processors build wherever Rust and the engine build (macOS, Windows, Linux). Panels are web
+  technology and run wherever the user interface does; running processors in WebAssembly is a later exploration.
+
+## How it fits
+
+Familiar is in the "extend and display" row of Signals & Sorcery, beside
+[Glyphwork](https://github.com/shiehn/glyphwork-audio-ui). It builds on Grimoire's protocol for panels and on
+Leyline's `Node` trait for processors, and panels can use Glyphwork's widgets.
+
+What Familiar deliberately doesn't do:
+
+- **No VST3, AU or CLAP authoring.** For plugins that run in any DAW, use crates such as nih-plug or clack. Familiar is
+  for extensions of a Signals & Sorcery engine.
+- **No engine internals.** Extensions use published contracts only, so the engine can change underneath them.
+- **No widget library of its own.** That is Glyphwork.
+
+## The Signals & Sorcery components
+
+Signals & Sorcery is an ecosystem of twelve Rust audio components. Each one is useful on its own, and together they
+make a complete engine for audio applications and DAWs. Components meet at small published interfaces (traits, plain
+data types, a wire protocol and documented file formats), never at each other's internals, so any one of them can be
+replaced by another crate or by your own code.
+
+| Component | Repository | Role | Status |
+|---|---|---|---|
+| Runecraft | [runecraft-audio-core](https://github.com/shiehn/runecraft-audio-core) | Shared contracts, realtime safety, process isolation and realtime-safe logging: the floor every other component stands on | In preparation |
+| Orrery | [orrery-musical-time](https://github.com/shiehn/orrery-musical-time) | Tempo and meter, transports, bar, beat and sample maths, timed MIDI | In preparation |
+| Summoner | [summoner-plugin-host](https://github.com/shiehn/summoner-plugin-host) | Out-of-process VST3 and Audio Unit plugin hosting with crash isolation | In preparation |
+| Aethergate | [aethergate-audio-platform](https://github.com/shiehn/aethergate-audio-platform) | Audio devices (cpal, CoreAudio, a fake device for tests) and shared-memory meters | Planned |
+| Leyline | [leyline-audio-graph](https://github.com/shiehn/leyline-audio-graph) | A realtime audio graph with delay compensation, and a compiler from an edit model to a graph | Planned |
+| Cantrips | [cantrips-audio-dsp](https://github.com/shiehn/cantrips-audio-dsp) | Built-in mixer DSP: sampler, fader, pan, meters, compressor | Planned |
+| Scriptorium | [scriptorium-audio-media](https://github.com/shiehn/scriptorium-audio-media) | Decode and encode, a sample store, streaming voices, crash-safe recording | Planned |
+| Tapestry | [tapestry-session-model](https://github.com/shiehn/tapestry-session-model) | Tracks, clips, lanes and scenes; edits with undo; a crash-safe project store | Planned |
+| Procession | [procession-timeline-engine](https://github.com/shiehn/procession-timeline-engine) | What plays in each block: regions, notes, automation, launches | Planned |
+| Grimoire | [grimoire-daw-engine](https://github.com/shiehn/grimoire-daw-engine) | The assembled engine and its headless JSON-RPC protocol | Planned |
+| Familiar | [familiar-plugin-sdk](https://github.com/shiehn/familiar-plugin-sdk) | An SDK for plugins and panels that extend a Signals & Sorcery engine | Planned |
+| Glyphwork | [glyphwork-audio-ui](https://github.com/shiehn/glyphwork-audio-ui) | Audio UI widgets: meters, knobs, faders, waveforms | Planned |
+
+Dependencies point down, never up. A component may depend on components in the rows below it, never on one above
+it, and most need far less than everything below them.
+
+```text
+Extend and display   Familiar, Glyphwork
+The engine           Grimoire
+Musical structure    Tapestry, Procession
+Signal flow          Leyline
+Sound and devices    Cantrips, Scriptorium, Aethergate, Summoner
+The floor            Runecraft, Orrery
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
